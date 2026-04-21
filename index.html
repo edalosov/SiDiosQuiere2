@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dither Lab</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #0e0e0e;
+  --panel: #161616;
+  --border: #2a2a2a;
+  --text: #d8d8d8;
+  --text-dim: #555;
+  --accent: #ffffff;
+}
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'SF Mono', 'Fira Mono', 'Consolas', monospace;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+header {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+header h1 { font-size: 13px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+header p { color: var(--text-dim); font-size: 11px; }
+
+.app-grid {
+  display: grid;
+  grid-template-columns: 290px 1fr;
+  height: calc(100vh - 41px);
+  overflow: hidden;
+}
+
+/* ── Controls panel ── */
+.controls-panel {
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--panel);
+  padding-bottom: 24px;
+}
+.controls-panel::-webkit-scrollbar { width: 3px; }
+.controls-panel::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+#dropzone {
+  border: 1px dashed var(--border);
+  margin: 12px;
+  padding: 18px 10px;
+  text-align: center;
+  cursor: pointer;
+  color: var(--text-dim);
+  font-size: 11px;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+  user-select: none;
+}
+#dropzone:hover, #dropzone.drag-over {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: rgba(255,255,255,0.03);
+}
+#dropzone .dz-icon { font-size: 22px; display: block; margin-bottom: 6px; opacity: 0.5; }
+
+/* Groups */
+details { border-bottom: 1px solid var(--border); }
+details summary {
+  padding: 7px 12px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+details summary::before { content: '▶'; font-size: 7px; transition: transform 0.12s; }
+details[open] summary::before { transform: rotate(90deg); }
+details summary::-webkit-details-marker { display: none; }
+.group-body { padding: 4px 12px 12px; }
+
+/* Sliders */
+.slider-row { margin-bottom: 10px; }
+.slider-label {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3px;
+}
+.slider-label .lbl { color: var(--text); }
+.slider-label .val { color: var(--accent); font-weight: 700; min-width: 38px; text-align: right; }
+
+input[type=range] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 2px;
+  background: var(--border);
+  outline: none;
+  cursor: pointer;
+  border-radius: 1px;
+}
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 11px; height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+input[type=range]::-moz-range-thumb {
+  width: 11px; height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: none;
+  cursor: pointer;
+}
+
+/* Select & checkbox rows */
+.select-row, .check-row { margin-bottom: 10px; }
+.select-row label, .check-row label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--text);
+}
+
+select {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 3px 6px;
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  outline: none;
+  max-width: 145px;
+}
+select:focus { border-color: var(--accent); }
+
+input[type=checkbox] { cursor: pointer; accent-color: var(--accent); width: 13px; height: 13px; }
+
+/* ── Preview panel ── */
+.preview-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.canvas-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  border: 1px solid var(--border);
+  overflow: hidden;
+  position: relative;
+  min-height: 0;
+}
+
+#preview {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  display: none;
+}
+
+.canvas-placeholder {
+  color: var(--text-dim);
+  text-align: center;
+  pointer-events: none;
+}
+.canvas-placeholder .big { font-size: 52px; display: block; margin-bottom: 8px; opacity: 0.15; }
+
+.preview-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+button {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 5px 12px;
+  font-family: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: border-color 0.12s, color 0.12s;
+}
+button:hover { border-color: var(--accent); color: var(--accent); }
+button:disabled { opacity: 0.25; cursor: default; pointer-events: none; }
+button.primary { border-color: #555; color: var(--accent); }
+
+#perfStats { color: var(--text-dim); font-size: 10px; margin-left: auto; }
+
+/* Mobile */
+@media (max-width: 700px) {
+  .app-grid { grid-template-columns: 1fr; grid-template-rows: auto 1fr; height: auto; overflow: visible; }
+  .controls-panel { border-right: none; border-bottom: 1px solid var(--border); max-height: 55vh; }
+  .preview-panel { height: 70vw; min-height: 280px; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Dither Lab</h1>
+  <p>Turn any image into grainy B&amp;W dither style</p>
+</header>
+
+<main class="app-grid">
+  <aside class="controls-panel">
+
+    <div id="dropzone" role="button" tabindex="0" aria-label="Upload image">
+      <span class="dz-icon">⬚</span>
+      Drop image here · click to browse
+    </div>
+    <input type="file" id="fileInput" accept="image/*" hidden>
+
+    <details open>
+      <summary>Tone</summary>
+      <div class="group-body" id="group-tone"></div>
+    </details>
+
+    <details open>
+      <summary>Dither</summary>
+      <div class="group-body" id="group-dither">
+        <div class="select-row">
+          <label>
+            <span>Algorithm</span>
+            <select id="algorithm">
+              <option value="floyd">Floyd-Steinberg</option>
+              <option value="atkinson">Atkinson</option>
+              <option value="bayer4">Bayer 4×4</option>
+              <option value="bayer8">Bayer 8×8</option>
+              <option value="threshold">Threshold</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Texture</summary>
+      <div class="group-body" id="group-texture"></div>
+    </details>
+
+    <details open>
+      <summary>Vignette</summary>
+      <div class="group-body" id="group-vignette"></div>
+    </details>
+
+    <details open>
+      <summary>Output</summary>
+      <div class="group-body" id="group-output">
+        <div class="check-row">
+          <label><span>Invert</span><input type="checkbox" id="invert"></label>
+        </div>
+        <div class="check-row">
+          <label><span>Lock Grain Seed</span><input type="checkbox" id="lockSeed"></label>
+        </div>
+      </div>
+    </details>
+
+  </aside>
+
+  <section class="preview-panel">
+    <div class="canvas-wrap" id="canvasWrap">
+      <div class="canvas-placeholder" id="placeholder">
+        <span class="big">◫</span>
+        Upload an image to begin
+      </div>
+      <canvas id="preview"></canvas>
+    </div>
+    <div class="preview-actions">
+      <button id="downloadBtn" disabled>Download PNG</button>
+      <button id="resetBtn">Reset All</button>
+      <button id="presetBtn" class="primary">Reference Style</button>
+      <span id="perfStats">—</span>
+    </div>
+  </section>
+</main>
+
+<!-- Off-screen processing canvases -->
+<canvas id="sourceCanvas" hidden></canvas>
+<canvas id="workCanvas" hidden></canvas>
+
+<script>
+'use strict';
+
+// ── Bayer matrices ──────────────────────────────────────────────────────────
+const BAYER_4 = [
+  [ 0, 8, 2,10],
+  [12, 4,14, 6],
+  [ 3,11, 1, 9],
+  [15, 7,13, 5]
+];
+const BAYER_8 = [
+  [ 0,32, 8,40, 2,34,10,42],
+  [48,16,56,24,50,18,58,26],
+  [12,44, 4,36,14,46, 6,38],
+  [60,28,52,20,62,30,54,22],
+  [ 3,35,11,43, 1,33, 9,41],
+  [51,19,59,27,49,17,57,25],
+  [15,47, 7,39,13,45, 5,37],
+  [63,31,55,23,61,29,53,21]
+];
+
+// ── Slider config ───────────────────────────────────────────────────────────
+// def values chosen to approximate the reference praying-hands style by default
+const SLIDERS = [
+  { id:'brightness', label:'Brightness',        min:-100, max:100,  step:1,    def:0,    group:'tone'    },
+  { id:'contrast',   label:'Contrast',           min:0.1,  max:4.0,  step:0.05, def:1.8,  group:'tone'    },
+  { id:'gamma',      label:'Gamma',              min:0.2,  max:3.0,  step:0.05, def:0.9,  group:'tone'    },
+  { id:'threshold',  label:'Threshold',          min:0,    max:255,  step:1,    def:128,  group:'tone'    },
+  { id:'spread',     label:'Dither Spread',      min:0,    max:2.0,  step:0.05, def:1.0,  group:'dither'  },
+  { id:'grainAmt',   label:'Grain Amount',       min:0,    max:120,  step:1,    def:40,   group:'texture' },
+  { id:'grainSize',  label:'Grain Size',         min:1,    max:8,    step:1,    def:2,    group:'texture' },
+  { id:'blur',       label:'Pre-blur Radius',    min:0,    max:12,   step:0.5,  def:0.5,  group:'texture' },
+  { id:'sharpen',    label:'Sharpen',            min:0,    max:3.0,  step:0.1,  def:0.3,  group:'texture' },
+  { id:'vigStr',     label:'Vignette Strength',  min:0,    max:1.0,  step:0.02, def:0.0,  group:'vignette'},
+  { id:'vigRad',     label:'Vignette Radius',    min:0.3,  max:1.5,  step:0.05, def:0.9,  group:'vignette'},
+  { id:'procScale',  label:'Processing Scale %', min:25,   max:100,  step:5,    def:75,   group:'output'  },
+  { id:'grainSeed',  label:'Grain Seed',         min:0,    max:9999, step:1,    def:42,   group:'output'  },
+];
+
+// Preset matching the reference image style
+const REF_PRESET = {
+  brightness:0, contrast:2.0, gamma:0.85, threshold:120,
+  spread:1.0, grainAmt:45, grainSize:2, blur:0.5, sharpen:0.4,
+  vigStr:0.0, vigRad:0.9, procScale:75, grainSeed:42,
+  algorithm:'floyd', invert:false, lockSeed:false
+};
+
+// ── State ───────────────────────────────────────────────────────────────────
+const state = {};
+SLIDERS.forEach(s => { state[s.id] = s.def; });
+state.algorithm = 'floyd';
+state.invert    = false;
+state.lockSeed  = false;
+
+let sourceImg     = null;
+let renderPending = false;
+let debounceTimer = null;
+
+// ── DOM refs ─────────────────────────────────────────────────────────────────
+const dropzone    = document.getElementById('dropzone');
+const fileInput   = document.getElementById('fileInput');
+const previewCvs  = document.getElementById('preview');
+const srcCvs      = document.getElementById('sourceCanvas');
+const workCvs     = document.getElementById('workCanvas');
+const placeholder = document.getElementById('placeholder');
+const downloadBtn = document.getElementById('downloadBtn');
+const resetBtn    = document.getElementById('resetBtn');
+const presetBtn   = document.getElementById('presetBtn');
+const perfStats   = document.getElementById('perfStats');
+const algorithmEl = document.getElementById('algorithm');
+const invertEl    = document.getElementById('invert');
+const lockSeedEl  = document.getElementById('lockSeed');
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function fmtVal(s, v) {
+  if (Number.isInteger(s.step)) return String(Math.round(v));
+  const places = (s.step.toString().split('.')[1] || '0').length;
+  return v.toFixed(places);
+}
+
+function mulberry32(seed) {
+  seed = seed >>> 0;
+  return function () {
+    seed = (seed + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ── Build slider UI ──────────────────────────────────────────────────────────
+function buildSliders() {
+  const byGroup = {};
+  SLIDERS.forEach(s => { (byGroup[s.group] = byGroup[s.group] || []).push(s); });
+
+  Object.entries(byGroup).forEach(([gid, sliders]) => {
+    const container = document.getElementById('group-' + gid);
+    if (!container) return;
+
+    sliders.forEach(s => {
+      const row = document.createElement('div');
+      row.className = 'slider-row';
+      if (s.id === 'grainSeed') { row.id = 'seedRow'; row.style.display = 'none'; }
+
+      row.innerHTML =
+        `<div class="slider-label">` +
+          `<span class="lbl">${s.label}</span>` +
+          `<span class="val" id="val-${s.id}">${fmtVal(s, s.def)}</span>` +
+        `</div>` +
+        `<input type="range" id="${s.id}" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.def}">`;
+
+      // Output group: insert sliders before the checkboxes
+      if (gid === 'output') {
+        container.insertBefore(row, container.querySelector('.check-row'));
+      } else {
+        container.appendChild(row);
+      }
+
+      row.querySelector('input[type=range]').addEventListener('input', e => {
+        const v = parseFloat(e.target.value);
+        state[s.id] = v;
+        document.getElementById('val-' + s.id).textContent = fmtVal(s, v);
+        scheduleRender();
+      });
+    });
+  });
+}
+
+// ── Image loading ────────────────────────────────────────────────────────────
+function loadImage(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const img = new Image();
+    img.onload = () => {
+      sourceImg = img;
+      const MAX = 2048;
+      let w = img.width, h = img.height;
+      if (w > MAX) { h = Math.round(h * MAX / w); w = MAX; }
+      if (h > MAX) { w = Math.round(w * MAX / h); h = MAX; }
+      srcCvs.width = w; srcCvs.height = h;
+      srcCvs.getContext('2d').drawImage(img, 0, 0, w, h);
+      placeholder.style.display = 'none';
+      previewCvs.style.display  = 'block';
+      downloadBtn.disabled = false;
+      scheduleRender(0);
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ── Pipeline stages (operate on Float32Array of greyscale values 0-255) ──────
+
+function toGreyscale(rgba, n4) {
+  // Writes greyscale luminance back into the R channel only
+  for (let i = 0; i < n4; i += 4) {
+    rgba[i] = 0.2126 * rgba[i] + 0.7152 * rgba[i+1] + 0.0722 * rgba[i+2];
+  }
+}
+
+function applyGamma(buf, n, gamma) {
+  if (Math.abs(gamma - 1.0) < 0.005) return;
+  const inv = 1 / gamma;
+  for (let i = 0; i < n; i++) {
+    buf[i] = Math.pow(buf[i] / 255, inv) * 255;
+  }
+}
+
+function applyBrightness(buf, n, b) {
+  if (b === 0) return;
+  for (let i = 0; i < n; i++) buf[i] += b;
+}
+
+function applyContrast(buf, n, c) {
+  if (Math.abs(c - 1.0) < 0.005) return;
+  for (let i = 0; i < n; i++) buf[i] = (buf[i] - 128) * c + 128;
+}
+
+function applySharpen(buf, w, h, amount) {
+  if (amount < 0.05) return;
+  const src = buf.slice();
+  const s = amount;
+  const center = 1 + 8 * s;
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      buf[i] = center * src[i]
+        - s * src[(y-1)*w + (x-1)] - s * src[(y-1)*w + x] - s * src[(y-1)*w + (x+1)]
+        - s * src[y*w + (x-1)]                             - s * src[y*w + (x+1)]
+        - s * src[(y+1)*w + (x-1)] - s * src[(y+1)*w + x] - s * src[(y+1)*w + (x+1)];
+    }
+  }
+}
+
+function applyBlur(buf, w, h, radius) {
+  if (radius < 0.5) return;
+  const r = Math.round(radius);
+  // Multiple passes approximate a Gaussian
+  const passes = r <= 4 ? 1 : r <= 8 ? 2 : 3;
+  const pr = Math.max(1, Math.round(r / passes));
+
+  for (let p = 0; p < passes; p++) {
+    const tmp = new Float32Array(w * h);
+
+    // Horizontal pass: buf → tmp
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let sum = 0, cnt = 0;
+        const x0 = Math.max(0, x - pr), x1 = Math.min(w - 1, x + pr);
+        for (let k = x0; k <= x1; k++) { sum += buf[y * w + k]; cnt++; }
+        tmp[y * w + x] = sum / cnt;
+      }
+    }
+
+    // Vertical pass: tmp → buf
+    const tmp2 = new Float32Array(w * h);
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < h; y++) {
+        let sum = 0, cnt = 0;
+        const y0 = Math.max(0, y - pr), y1 = Math.min(h - 1, y + pr);
+        for (let k = y0; k <= y1; k++) { sum += tmp[k * w + x]; cnt++; }
+        tmp2[y * w + x] = sum / cnt;
+      }
+    }
+
+    buf.set(tmp2);
+  }
+}
+
+function applyVignette(buf, w, h, strength, radius) {
+  if (strength < 0.01) return;
+  const cx = w / 2, cy = h / 2;
+  for (let y = 0; y < h; y++) {
+    const dy = (y - cy) / cy;
+    for (let x = 0; x < w; x++) {
+      const dx = (x - cx) / cx;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      const t = Math.max(0, Math.min(1, (dist - radius) / 0.5));
+      buf[y * w + x] *= 1 - strength * t;
+    }
+  }
+}
+
+function applyGrain(buf, w, h, amount, size, rng) {
+  if (amount < 0.5) return;
+  const sw = Math.ceil(w / size), sh = Math.ceil(h / size);
+  const small = new Float32Array(sw * sh);
+  for (let i = 0; i < sw * sh; i++) small[i] = (rng() - 0.5) * 2 * amount;
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(Math.floor(y / size), sh - 1);
+    for (let x = 0; x < w; x++) {
+      buf[y * w + x] += small[sy * sw + Math.min(Math.floor(x / size), sw - 1)];
+    }
+  }
+}
+
+function clampBuf(buf, n) {
+  for (let i = 0; i < n; i++) {
+    if (buf[i] < 0) buf[i] = 0;
+    else if (buf[i] > 255) buf[i] = 255;
+  }
+}
+
+// ── Dithering algorithms ──────────────────────────────────────────────────────
+
+function ditherThreshold(buf, n, thr) {
+  for (let i = 0; i < n; i++) buf[i] = buf[i] >= thr ? 255 : 0;
+}
+
+function ditherFloydSteinberg(buf, w, h, thr, spread) {
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const old = buf[i];
+      const nw  = old >= thr ? 255 : 0;
+      buf[i]    = nw;
+      const err = (old - nw) * spread;
+      if (x + 1 < w)  buf[i + 1]               += err * 7 / 16;
+      if (y + 1 < h) {
+        if (x - 1 >= 0) buf[(y+1)*w + (x-1)]   += err * 3 / 16;
+                        buf[(y+1)*w + x]        += err * 5 / 16;
+        if (x + 1 < w)  buf[(y+1)*w + (x+1)]   += err * 1 / 16;
+      }
+    }
+  }
+}
+
+function ditherAtkinson(buf, w, h, thr, spread) {
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const old = buf[i];
+      const nw  = old >= thr ? 255 : 0;
+      buf[i]    = nw;
+      const e   = (old - nw) * spread / 8;
+      if (x + 1 < w)  buf[i + 1]               += e;
+      if (x + 2 < w)  buf[i + 2]               += e;
+      if (y + 1 < h) {
+        if (x - 1 >= 0) buf[(y+1)*w + (x-1)]   += e;
+                        buf[(y+1)*w + x]        += e;
+        if (x + 1 < w)  buf[(y+1)*w + (x+1)]   += e;
+      }
+      if (y + 2 < h)    buf[(y+2)*w + x]        += e;
+    }
+  }
+}
+
+function ditherBayer(buf, w, h, thr, spread, matrix, mSize) {
+  const norm = mSize * mSize;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const bv  = matrix[y % mSize][x % mSize] / norm;
+      const adj = buf[y * w + x] + (bv - 0.5) * spread * 255;
+      buf[y * w + x] = adj >= thr ? 255 : 0;
+    }
+  }
+}
+
+function applyInvert(buf, n) {
+  for (let i = 0; i < n; i++) buf[i] = 255 - buf[i];
+}
+
+// ── Render pipeline ───────────────────────────────────────────────────────────
+
+function renderPipeline() {
+  if (!sourceImg || renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(() => {
+    renderPending = false;
+    _doRender();
+  });
+}
+
+function _doRender() {
+  if (!sourceImg) return;
+  const t0 = performance.now();
+
+  const sc   = state.procScale / 100;
+  const srcW = srcCvs.width, srcH = srcCvs.height;
+  const w    = Math.max(1, Math.round(srcW * sc));
+  const h    = Math.max(1, Math.round(srcH * sc));
+
+  workCvs.width = w; workCvs.height = h;
+  const ctx     = workCvs.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(srcCvs, 0, 0, w, h);
+
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const rgba    = imgData.data;
+  const n       = w * h;
+
+  // Step 1: greyscale into R channel
+  toGreyscale(rgba, n * 4);
+
+  // Step 2: copy R channel into working float buffer
+  const buf = new Float32Array(n);
+  for (let i = 0; i < n; i++) buf[i] = rgba[i * 4];
+
+  // Steps 3-10: tone, texture, vignette, grain
+  applyGamma(buf, n, state.gamma);
+  applyBrightness(buf, n, state.brightness);
+  applyContrast(buf, n, state.contrast);
+  applySharpen(buf, w, h, state.sharpen);
+  applyBlur(buf, w, h, state.blur);
+  applyVignette(buf, w, h, state.vigStr, state.vigRad);
+
+  const rng = state.lockSeed
+    ? mulberry32(Math.floor(state.grainSeed))
+    : Math.random.bind(Math);
+  applyGrain(buf, w, h, state.grainAmt, state.grainSize, rng);
+
+  clampBuf(buf, n);
+
+  // Step 11: dither
+  const thr = state.threshold;
+  const spr = state.spread;
+  switch (state.algorithm) {
+    case 'floyd':    ditherFloydSteinberg(buf, w, h, thr, spr); break;
+    case 'atkinson': ditherAtkinson(buf, w, h, thr, spr);       break;
+    case 'bayer4':   ditherBayer(buf, w, h, thr, spr, BAYER_4, 4); break;
+    case 'bayer8':   ditherBayer(buf, w, h, thr, spr, BAYER_8, 8); break;
+    default:         ditherThreshold(buf, n, thr);
+  }
+
+  // Step 12: invert
+  if (state.invert) applyInvert(buf, n);
+
+  // Write grey back to RGBA
+  for (let i = 0; i < n; i++) {
+    const v = buf[i];
+    rgba[i*4] = rgba[i*4+1] = rgba[i*4+2] = v;
+    rgba[i*4+3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+
+  // Upscale work canvas → preview canvas at source resolution
+  previewCvs.width  = srcW;
+  previewCvs.height = srcH;
+  previewCvs.getContext('2d').drawImage(workCvs, 0, 0, srcW, srcH);
+
+  perfStats.textContent = `${Math.round(performance.now() - t0)}ms · ${w}×${h}px`;
+}
+
+// ── Scheduling ────────────────────────────────────────────────────────────────
+
+function scheduleRender(delay = 150) {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(renderPipeline, delay);
+}
+
+// ── Reset / preset helpers ────────────────────────────────────────────────────
+
+function applyValues(values) {
+  SLIDERS.forEach(s => {
+    const v = values[s.id];
+    if (v === undefined) return;
+    state[s.id] = v;
+    const el  = document.getElementById(s.id);
+    const val = document.getElementById('val-' + s.id);
+    if (el)  el.value = v;
+    if (val) val.textContent = fmtVal(s, v);
+  });
+  if (values.algorithm !== undefined) {
+    state.algorithm = values.algorithm;
+    algorithmEl.value = values.algorithm;
+  }
+  if (values.invert !== undefined) {
+    state.invert   = values.invert;
+    invertEl.checked = values.invert;
+  }
+  if (values.lockSeed !== undefined) {
+    state.lockSeed      = values.lockSeed;
+    lockSeedEl.checked  = values.lockSeed;
+    const sr = document.getElementById('seedRow');
+    if (sr) sr.style.display = values.lockSeed ? 'block' : 'none';
+  }
+}
+
+function buildDefaults() {
+  const d = {};
+  SLIDERS.forEach(s => { d[s.id] = s.def; });
+  d.algorithm = 'floyd'; d.invert = false; d.lockSeed = false;
+  return d;
+}
+
+// ── Event binding ─────────────────────────────────────────────────────────────
+
+function bindEvents() {
+  // Upload
+  dropzone.addEventListener('click', () => fileInput.click());
+  dropzone.addEventListener('keydown', e => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); }
+  });
+  fileInput.addEventListener('change', e => {
+    if (e.target.files[0]) loadImage(e.target.files[0]);
+    e.target.value = '';
+  });
+
+  // Drag & drop
+  dropzone.addEventListener('dragover',  e => { e.preventDefault(); dropzone.classList.add('drag-over'); });
+  dropzone.addEventListener('dragleave', ()  => dropzone.classList.remove('drag-over'));
+  dropzone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropzone.classList.remove('drag-over');
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith('image/')) loadImage(f);
+  });
+
+  // Also allow drop anywhere on the preview area
+  document.getElementById('canvasWrap').addEventListener('dragover', e => e.preventDefault());
+  document.getElementById('canvasWrap').addEventListener('drop', e => {
+    e.preventDefault();
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith('image/')) loadImage(f);
+  });
+
+  // Algorithm & toggles (fast, no debounce penalty needed)
+  algorithmEl.addEventListener('change', e => {
+    state.algorithm = e.target.value;
+    scheduleRender(50);
+  });
+  invertEl.addEventListener('change', e => {
+    state.invert = e.target.checked;
+    scheduleRender(50);
+  });
+  lockSeedEl.addEventListener('change', e => {
+    state.lockSeed = e.target.checked;
+    const sr = document.getElementById('seedRow');
+    if (sr) sr.style.display = e.target.checked ? 'block' : 'none';
+    scheduleRender(50);
+  });
+
+  // Download
+  downloadBtn.addEventListener('click', () => {
+    previewCvs.toBlob(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'dithered.png';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }, 'image/png');
+  });
+
+  // Reset
+  resetBtn.addEventListener('click', () => {
+    applyValues(buildDefaults());
+    scheduleRender(50);
+  });
+
+  // Reference preset
+  presetBtn.addEventListener('click', () => {
+    applyValues(REF_PRESET);
+    scheduleRender(50);
+  });
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+buildSliders();
+bindEvents();
+</script>
+</body>
+</html>
